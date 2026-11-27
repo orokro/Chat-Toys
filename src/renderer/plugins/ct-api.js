@@ -436,6 +436,32 @@
 		 */
 		onCommandsChange(cb) { return on('commands', cb); },
 
+		// --- options-page buttons (no perm; host-pushed; API level 3) ---
+		// A manifest can declare "actions": buttons the streamer clicks on
+		// your options page (Reset, New Map, Skip...). Handle them where your
+		// game state lives: in the headless script if you have one (widgets
+		// get them too, once per open copy).
+
+		/**
+		 * Called when the streamer clicks one of your manifest "actions"
+		 * buttons, with { action, at }: action is the manifest action key.
+		 *
+		 *   CT.onAction('reset', () => resetGame());   // one action
+		 *   CT.onAction(({ action }) => { ... });       // every action
+		 *
+		 * @param {string|Function} keyOrCb - an action key, or a callback for all actions
+		 * @param {Function} [cb] - callback when a key is given
+		 * @returns {Function} unsubscribe
+		 */
+		onAction(keyOrCb, cb) {
+			if (typeof keyOrCb === 'function')
+				return on('action', keyOrCb);
+			const key = String(keyOrCb);
+			return on('action', (d) => {
+				if (d && d.action === key && typeof cb === 'function') cb(d);
+			});
+		},
+
 		// --- OBS source visibility (no perm; host-pushed) ---
 		// Whether this browser source is currently shown in OBS. OBS keeps
 		// hidden browser sources running, so a widget that should "start when

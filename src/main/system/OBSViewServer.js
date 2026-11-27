@@ -18,6 +18,7 @@ import http from 'http';
 import cors from 'cors';
 import { createHttpTerminator } from 'http-terminator';
 import { SocketServer } from './sockets/SocketServer.js';
+import { widgetConsoleLog } from './widgetConsoleLog.js';
 const serveIndex = require('serve-index');
 const Store = require('electron-store');
 const { mountAssetFsAPI } = require('./assetFsAPI');
@@ -250,7 +251,21 @@ class OBSViewServer {
 
 			// log every request to Frontend
 			expressApp.use((req, res, next) => {
-				this.logToFE(`[HTTP] ${req.method} ${req.url}`);
+				// widget console batches arrive every second per widget; don't echo them
+				if (!(req.method === 'POST' && req.path === '/diag/console'))
+					this.logToFE(`[HTTP] ${req.method} ${req.url}`);
+
+				// remember failed requests for the /diag/console report
+				res.on('finish', () => {
+					if (res.statusCode >= 400) {
+						widgetConsoleLog.recordHttpFailure({
+							status: res.statusCode,
+							method: req.method,
+							url: req.originalUrl,
+							error: res.locals.diagError,
+						});
+					}
+				});
 				next();
 			});
 
@@ -269,6 +284,11 @@ class OBSViewServer {
 			// Preflight handler for any non-simple request shapes (vuefinder
 			// sends POST + JSON Content-Type, which triggers preflight).
 			expressApp.options('*', cors({ origin: true, credentials: true }));
+
+			// ---- Widget console capture ----
+			// Widget pages POST their console output + errors here; GET
+			// /diag/console returns it all as one text blob. See widgetConsoleLog.js.
+			widgetConsoleLog.mountRoutes(expressApp, express);
 
 			// ---- Emote image proxy ----
 			// Some emote CDNs (notably BetterTTV) don't send CORS headers, so
@@ -397,6 +417,32 @@ class OBSViewServer {
 					serveIndex(assetFolder, { icons: true })
 				);
 			}
+
+			/**
+			 * Last-resort error handler. Express's default handler prints the
+			 * error's stack trace as the page body, which ends up visible in
+			 * OBS when a widget page fails to load. Log it instead, and give
+			 * HTML requests a transparent page that retries on its own.
+			 * @param {Error} err - the error passed to next()
+			 * @param {import('express').Request} req - the request
+			 * @param {import('express').Response} res - the response
+			 * @param {Function} next - next handler
+			 */
+			expressApp.use((err, req, res, next) => {
+				console.error(`[HTTP] ${req.method} ${req.url} failed:`, err);
+				res.locals.diagError = err?.message || String(err);
+				this.logToFE(`[HTTP] ${req.method} ${req.url} failed: ${err?.message}`);
+				if (res.headersSent) {
+					next(err);
+					return;
+				}
+				const status = err?.status || err?.statusCode || 500;
+				if (req.accepts('html')) {
+					res.status(status).type('html').send('<!DOCTYPE html><html><head><meta http-equiv="refresh" content="5"><style>html,body{background:transparent;}</style></head><body></body></html>');
+					return;
+				}
+				res.status(status).end();
+			});
 
 			this.server.listen(port, () => {
 				console.log(`Server listening at http://127.0.0.1:${port}`);

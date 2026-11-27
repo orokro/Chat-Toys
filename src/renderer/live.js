@@ -4,6 +4,8 @@
 
 	Basic JS file to bootstrap the dev page.
 */
+// must be first: captures console output + errors for /diag/console
+import './scripts/diag/widgetConsoleCapture.js';
 import { createApp } from 'vue'
 import Live from './pages/Live.vue'
 import 'material-icons/iconfont/material-icons.css';

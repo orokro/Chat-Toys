@@ -152,6 +152,32 @@
 			</SettingsInputRow>
 		</div>
 
+		<br/>
+		<div class="settingsBlock">
+			<SettingsRow>
+				<h3>Widget Console Log</h3>
+				<p>
+					Every widget page (in OBS, VTube Studio or a browser tab) reports its console
+					output and errors back to Chat Toys, along with any widget pages that failed to load.
+				</p>
+				<p>
+					If a widget misbehaves on stream, click <strong>Copy full log</strong> and paste it
+					to the developer. It's also saved to <code>logs/widget-console.log</code> in the
+					Chat Toys app-data folder, so it survives a restart.
+				</p>
+				<br/>
+				<div class="diagButtons">
+					<button type="button" @click="copyWidgetConsole(false)">Copy full log</button>
+					<button type="button" @click="copyWidgetConsole(true)">Copy errors only</button>
+					<button type="button" @click="clearWidgetConsole">Clear</button>
+					<span class="diagStatus">{{ widgetConsoleStatus }}</span>
+				</div>
+				<br/>
+				<p>Or open it in a browser:</p>
+				<URLCopyBox :url="widgetConsoleURL" />
+			</SettingsRow>
+		</div>
+
 		<!--
 			Server Port config + Restart Server button are intentionally hidden.
 
@@ -264,6 +290,42 @@ const testPageURL = computed(() => {
 });
 
 
+/** Browser URL for the widget console report. */
+const widgetConsoleURL = computed(() => `http://localhost:${ctApp.serverPort.value || 3001}/diag/console`);
+
+/** Feedback line next to the widget console buttons. */
+const widgetConsoleStatus = ref('');
+
+
+/**
+ * Copies the widget console report to the clipboard.
+ * @param {Boolean} errorsOnly - only warnings and errors
+ */
+async function copyWidgetConsole(errorsOnly) {
+	try {
+		const text = await window.electronAPI.invoke('widget-console-text', { errorsOnly });
+		window.electronAPI.writeToClipboard(text);
+		const pages = (text.match(/^--- /gm) || []).length;
+		widgetConsoleStatus.value = `Copied ${text.length.toLocaleString()} characters from ${pages} widget page${pages === 1 ? '' : 's'}.`;
+	} catch (e) {
+		widgetConsoleStatus.value = `Couldn't read the log: ${e?.message || e}`;
+	}
+}
+
+
+/**
+ * Clears the in-memory widget console report (the log file is kept).
+ */
+async function clearWidgetConsole() {
+	try {
+		await window.electronAPI.invoke('widget-console-clear');
+		widgetConsoleStatus.value = 'Cleared.';
+	} catch (e) {
+		widgetConsoleStatus.value = `Couldn't clear the log: ${e?.message || e}`;
+	}
+}
+
+
 // get server port from the app
 async function getServerPort() {
 	const port = await window.electronAPI.invoke('get-server-port');
@@ -323,6 +385,36 @@ function restartServer(){
 		}
 		
 	}// .restartButton
+
+	// widget console log buttons
+	.diagButtons {
+
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px;
+
+		button {
+			background: black;
+			color: white;
+			font-size: 16px;
+			border: 1px solid white;
+			border-radius: 5px;
+			padding: 6px 14px;
+
+			&:hover {
+				background: white;
+				color: black;
+				cursor: pointer;
+			}
+		}
+
+		.diagStatus {
+			font-size: 14px;
+			opacity: 0.8;
+		}
+
+	}// .diagButtons
 
 	// shows status message as obs tries to connect
 	.obsStatusBox {

@@ -297,11 +297,44 @@ export default class PluginToy extends Toy {
 
 
 	// =====================================================================
+	// Options-page actions (manifest "actions" buttons)
+	// =====================================================================
+
+	/**
+	 * The manifest's declared actions, cleaned up: only entries with a key.
+	 *
+	 * @returns {Array<Object>} [{ key, label, desc, icon, confirm, danger }]
+	 */
+	get pluginActions() {
+		const list = Array.isArray(this.manifest?.actions) ? this.manifest.actions : [];
+		return list.filter((a) => a && typeof a.key === 'string' && a.key !== '');
+	}
+
+
+	/**
+	 * Run one of the plugin's manifest actions: the streamer clicked its
+	 * button on the options page. The plugin hears it as CT.onAction. Only
+	 * declared keys are sent, so nothing else can be triggered this way.
+	 *
+	 * @param {string} key - the manifest action key
+	 * @returns {boolean} true if the action exists and was sent
+	 */
+	runAction(key) {
+		if (!this.pluginActions.some((a) => a.key === key)) {
+			console.warn(`[PluginToy:${this.manifest.slug}] unknown action "${key}"`);
+			return false;
+		}
+		this._emitBroker('action', { action: key, at: Date.now() });
+		return true;
+	}
+
+
+	// =====================================================================
 	// Broker event bus (PluginWidgetHost subscribes; we push)
 	// =====================================================================
 
 	/**
-	 * Subscribe a host to a broker event ('command' | 'chat' | 'obs').
+	 * Subscribe a host to a broker event ('command' | 'chat' | 'obs' | 'session' | 'action').
 	 *
 	 * @param {string} name
 	 * @param {Function} fn

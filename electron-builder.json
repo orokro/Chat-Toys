@@ -3,6 +3,9 @@
 	"directories": {
 		"output": "dist"
 	},
+	"asarUnpack": [
+		"renderer/**"
+	],
 	"nsis": {
 		"oneClick": false,
 		"perMachine": false,

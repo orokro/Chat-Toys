@@ -377,6 +377,7 @@ onMounted(() => {
 	brokerUnsubs.push(broker.onBroker('chat', (detail) => send({ kind: KIND.EVT, name: EVT.CHAT, detail })));
 	brokerUnsubs.push(broker.onBroker('obs', (detail) => send({ kind: KIND.EVT, name: EVT.OBS, detail })));
 	brokerUnsubs.push(broker.onBroker('session', (detail) => send({ kind: KIND.EVT, name: EVT.SESSION, detail })));
+	brokerUnsubs.push(broker.onBroker('action', (detail) => send({ kind: KIND.EVT, name: EVT.ACTION, detail })));
 
 	// OBS source shown / hidden (top page), or relayed by a parent GroupWidget
 	window.addEventListener('obsSourceVisibleChanged', onObsVisible);

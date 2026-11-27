@@ -181,3 +181,110 @@ test('!fire arguments', { skip }, () => {
 	assert.match(f('45 150').error, /1 to 100/);
 	assert.deepEqual(G.parseFire('30', { defaultPower: 75 }), { angle: 30, power: 75 });
 });
+
+
+// ----------------------------------------------------------------------
+// headless.js: the options-page buttons (manifest "actions", API level 3)
+// ----------------------------------------------------------------------
+
+/**
+ * Run headless.js against a fake CT and hand back hooks into it.
+ *
+ * @returns {Object} { state, chat, fire(action), command(cmd, user, args), tick(ms) }
+ */
+async function loadHeadless() {
+	const vm = await import('node:vm');
+	const SRC = path.resolve(HERE, '../../misc/sample-plugins/artillery/src/headless.js');
+	const state = {};
+	const chat = [];
+	const handlers = { action: [], command: null, load: null };
+	const timers = [];
+	const CT = {
+		state: { set: (k, v) => { state[k] = v; return Promise.resolve(); } },
+		chat: { send: (t) => { chat.push(t); return Promise.resolve(); } },
+		points: { adjust: () => Promise.resolve(0) },
+		commandWord: (k, d) => d || k,
+		onLoad: (cb) => { handlers.load = cb; },
+		onSettingsChange: () => {},
+		onCommand: (cb) => { handlers.command = cb; },
+		onAction: (key, cb) => { handlers.action.push({ key, cb }); },
+	};
+	let clock = 1_000_000;
+	const ctx = {
+		window: { ArtilleryGame: G },
+		CT,
+		Date: { now: () => clock },
+		setTimeout: (fn, ms) => { timers.push({ at: clock + ms, fn }); return timers.length; },
+		clearTimeout: () => {},
+		setInterval: () => 0,
+		Math, Array, Number, String, Map, Set, Object, console,
+	};
+	vm.runInNewContext(fs.readFileSync(SRC, 'utf8'), ctx);
+	handlers.load({ settings: { waitSeconds: 1, announce: true } });
+	return {
+		state, chat,
+		fire: (action) => { for (const h of handlers.action) if (h.key === action) h.cb({ action, at: clock }); },
+		command: (command, id, args) => {
+			let out = null;
+			handlers.command({ command, user: { id, displayName: id }, params: { args }, accept: () => { out = true; }, reject: (r) => { out = r; } });
+			return out;
+		},
+		tick: (ms) => {
+			clock += ms;
+			for (const t of timers.splice(0)) {
+				if (t.at <= clock) t.fn();
+				else timers.push(t);
+			}
+		},
+	};
+}
+
+test('headless: registers the New Map and Clear Battlefield buttons declared in the manifest', { skip }, async () => {
+	const manifest = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../misc/sample-plugins/artillery/manifest.json'), 'utf8'));
+	assert.ok(manifest.apiVersion >= 3, 'actions need plugin API level 3');
+	assert.deepEqual(manifest.actions.map((a) => a.key), ['newMap', 'clearField']);
+});
+
+test('headless: New Map gives fresh hills and keeps every tank, healed and on the ground', { skip }, async () => {
+	const h = await loadHeadless();
+	assert.equal(h.command('join', 'alice'), true);
+	assert.equal(h.command('join', 'bob'), true);
+	const before = h.state.world;
+
+	h.fire('newMap');
+	assert.ok(h.state.world.version > before.version);
+	assert.notEqual(h.state.world.seed, before.seed);
+	assert.equal(h.state.tanks.length, 2);
+	for (const t of h.state.tanks) {
+		assert.equal(t.hp, G.DEFAULTS.maxHp);
+		assert.equal(t.y, G.heightAt(h.state.world.terrain, t.x));
+	}
+	assert.equal(h.state.fx.items.length, 0);
+	assert.match(h.chat.at(-1), /New battlefield/);
+	// they can play straight away
+	assert.equal(h.command('move', 'alice', 'right 20'), true);
+});
+
+test('headless: a shell or drive still in flight is dropped by New Map', { skip }, async () => {
+	const h = await loadHeadless();
+	h.command('join', 'alice');
+	h.tick(2000);
+	assert.equal(h.command('fire', 'alice', '45 60'), true);
+	h.fire('newMap');
+	const terrain = h.state.world.terrain.slice();
+	h.tick(20000); // the old shell would have landed by now
+	assert.deepEqual(h.state.world.terrain, terrain, 'no crater from the old map');
+});
+
+test('headless: Clear Battlefield removes every tank and starts a fresh map', { skip }, async () => {
+	const h = await loadHeadless();
+	h.command('join', 'alice');
+	h.command('join', 'bob');
+	const v = h.state.world.version;
+	h.fire('clearField');
+	assert.equal(h.state.tanks.length, 0);
+	assert.equal(h.state.hud.players, 0);
+	assert.ok(h.state.world.version > v);
+	assert.match(h.chat.at(-1), /cleared/);
+	assert.equal(h.command('join', 'alice'), true, 'can rejoin');
+});

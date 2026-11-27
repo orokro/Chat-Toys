@@ -71,6 +71,7 @@ export const EVT = {
 	SESSION:  'session',   // detail: { id, chatterCount, live } stream session changed (perm: session:read)
 	VISIBILITY: 'visibility', // detail: { visible, active } OBS source shown/hidden (no perm)
 	COMMANDS: 'commands',  // detail: { [key]: { command, enabled, active } } this plugin's command words (no perm)
+	ACTION:   'action',    // detail: { action, at } a manifest "actions" button was clicked on the options page (no perm)
 };
 
 /**

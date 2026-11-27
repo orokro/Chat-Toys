@@ -40,6 +40,25 @@
 		<MarkdownBlock v-if="longDescription" :source="longDescription" class="pluginDesc" />
 		<p v-else-if="description" class="pluginDesc">{{ description }}</p>
 
+		<!-- buttons the plugin declared in its manifest "actions" (Reset, New Map...) -->
+		<template v-if="actions.length">
+			<SectionHeader title="Controls" />
+			<div class="pluginActions">
+				<div v-for="a in actions" :key="a.key" class="pluginAction">
+					<button
+						class="actionBtn"
+						:class="{ danger: !!a.danger }"
+						:style="a.danger ? null : { background: toy.static.themeColor }"
+						@click="runAction(a)"
+					>
+						<span v-if="a.icon" class="material-icons">{{ a.icon }}</span>
+						{{ a.label || a.key }}
+					</button>
+					<span v-if="a.desc" class="actionDesc">{{ a.desc }}</span>
+				</div>
+			</div>
+		</template>
+
 		<SectionHeader v-if="hasCommands" title="Command Triggers" />
 		<CommandsConfigBox v-if="hasCommands" :toy="toy" />
 
@@ -78,15 +97,18 @@
 				</SettingsTextAreaRow>
 
 				<!-- asset-picker fields -->
+				<!-- (SettingsAssetRow has one default slot, and its SettingsRow shows
+					a `desc` prop INSTEAD of that slot, so the title and description
+					both go in the slot) -->
 				<SettingsAssetRow
 					v-else-if="field.type === 'asset'"
 					:kindFilter="(field.accept && field.accept[0]) || null"
-					:desc="field.desc || ''"
 					:clearable="!field.default"
 					:emptyLabel="field.emptyLabel || (!field.default ? 'Built-in default' : '')"
 					v-model="models[field.key]"
 				>
-					<template #title>{{ field.label || field.key }}</template>
+					<h3>{{ field.label || field.key }}</h3>
+					<p v-if="field.desc">{{ field.desc }}</p>
 				</SettingsAssetRow>
 
 			</template>
@@ -290,6 +312,29 @@ async function deleteSavedData() {
 
 onMounted(refreshDataStats);
 
+// --- options-page actions (manifest "actions" buttons; API level 3) ---
+const actions = computed(() => toy?.pluginActions || []);
+
+
+/**
+ * Click handler for a manifest action button: confirm first if the action
+ * asks for it, then hand it to the plugin (CT.onAction).
+ *
+ * @param {Object} a - { key, label, confirm, danger }
+ */
+async function runAction(a) {
+	if (a.confirm) {
+		const r = await promptModal(ConfirmModal, {
+			title: 'Are you sure?',
+			prompt: typeof a.confirm === 'string' ? a.confirm : `${a.label || a.key}?`,
+			buttons: ['yes', 'nevermind'],
+			icon: 'warning',
+		});
+		if (!r || r.button !== 'yes') return;
+	}
+	toy.runAction(a.key);
+}
+
 // schema fields, split by how we render them
 const schema = computed(() => (toy?.manifest?.settings) || []);
 const unsupportedFields = computed(() => schema.value.filter(f => !INPUT_TYPES.has(f.type) && f.type !== 'asset' && f.type !== 'text'));
@@ -372,6 +417,48 @@ if (toy) {
 
 	.settingsBlock {
 		margin-bottom: 20px;
+	}
+
+	.pluginActions {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		margin: 4px 0 20px;
+
+		.pluginAction {
+			display: flex;
+			align-items: center;
+			gap: 14px;
+		}
+
+		.actionBtn {
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+			flex-shrink: 0;
+			min-width: 170px;
+			justify-content: center;
+			padding: 10px 20px;
+			font-size: 16px;
+			font-weight: bold;
+			border-radius: 10px;
+			cursor: pointer;
+			color: white;
+			border: 2px solid black;
+			text-shadow: 1px 1px 0px black;
+			&:hover { filter: brightness(0.9); }
+
+			.material-icons { font-size: 20px; }
+		}
+		.actionBtn.danger {
+			background: #d32f2f;
+			&:hover { background: #b71c1c; filter: none; }
+		}
+
+		.actionDesc {
+			opacity: 0.8;
+			line-height: 1.4;
+		}
 	}
 
 	.savedData {

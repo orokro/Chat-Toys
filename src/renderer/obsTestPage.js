@@ -4,6 +4,8 @@
 
 	Basic JS file to bootstrap the test page page.
 */
+// must be first: captures console output + errors for /diag/console
+import './scripts/diag/widgetConsoleCapture.js';
 import { createApp } from 'vue'
 import OBSTestPage from './pages/OBSTestPage.vue'
 import 'material-icons/iconfont/material-icons.css';
