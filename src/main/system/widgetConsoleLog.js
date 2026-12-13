@@ -100,6 +100,9 @@ class WidgetConsoleLog {
 
 		/** Guards one-time IPC registration. */
 		this.ipcRegistered = false;
+
+		/** @type {String[]} startup warnings shown at the top of the report */
+		this.notes = [];
 	}
 
 
@@ -222,6 +225,18 @@ class WidgetConsoleLog {
 
 
 	/**
+	 * Adds a warning shown at the top of every report (kept across clear()).
+	 * @param {String} text - the warning
+	 */
+	addNote(text) {
+		if (this.notes.includes(text))
+			return;
+		this.notes.push(text);
+		this.appendToFile(`${new Date().toISOString()} [server] [warn] ${text}\n`);
+	}
+
+
+	/**
 	 * Forgets everything held in memory (the on-disk log is kept).
 	 */
 	clear() {
@@ -253,6 +268,13 @@ class WidgetConsoleLog {
 		if (errorsOnly)
 			out.push('Showing warnings and errors only.');
 		out.push('');
+
+		if (this.notes.length > 0) {
+			out.push(`=== Warnings (${this.notes.length}) ===`);
+			for (const note of this.notes)
+				out.push(`  ${note}`);
+			out.push('');
+		}
 
 		// failed requests to the widget server
 		out.push(`=== Widget server: failed requests (${this.httpFailures.length}) ===`);

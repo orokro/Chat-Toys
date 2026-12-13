@@ -116,6 +116,9 @@ const chatReaderScript = `
 				const cloned = result.clone();
 				const json = await cloned.json();
 				json.youtube = true;
+				// which stream this chat belongs to (live_chat?v=<id>), so ChatProcessor
+				// can tell this stream's backlog apart from other chats (ChatResumeMarks)
+				json.ytctVideoId = new URL(location.href).searchParams.get('v') || undefined;
 				const response = JSON.stringify(json);
 
 				window.dispatchEvent(new CustomEvent(

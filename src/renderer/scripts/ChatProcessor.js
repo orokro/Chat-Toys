@@ -12,6 +12,7 @@ import { shallowRef } from 'vue';
 // our app
 import { ABMap } from './ABMap';
 import { sanitizeMessage, contentFilterEnabled } from './contentFilter';
+import { ChatResumeMarks } from './ChatResumeMarks';
 
 /**
  * Class to process incoming chat messages
@@ -41,6 +42,12 @@ export class ChatProcessor {
 
 		// keep track of seen messages so we don't repeat them
 		this._seenMessageIDs = new Set();
+
+		// remembers, across restarts, how far into each YouTube stream's chat
+		// we got, so the backlog YouTube resends on reconnect doesn't re-run
+		// commands. See ChatResumeMarks.js.
+		this._resumeMarks = options.resumeMarks || new ChatResumeMarks();
+		window.addEventListener('beforeunload', () => this._resumeMarks.flush());
 
 		// callbacks for when new messages come in
 		this._onNewChatsCallbacks = [];
@@ -439,8 +446,26 @@ export class ChatProcessor {
 		// because originally they're intended to be things like 'addChatItemAction'
 		const actions = data.continuationContents.liveChatContinuation.actions;
 
+		// attempt to extract stream ID (one per payload)
+		let streamID = undefined;
+		try {
+			const topic = data?.continuationContents?.liveChatContinuation?.continuations?.[0]?.invalidationContinuationData?.invalidationId?.topic;
+			if (typeof topic === 'string' && topic.startsWith('chat~')) {
+				streamID = topic.split('chat~')[1];
+			}
+		} catch (e) {
+			console.warn('Could not extract streamID from payload:', e);
+		}
+
 		// as we process the raw data, we'll populate this array with formatted messages (if any)
 		const newMessages = [];
+
+		// key for ChatResumeMarks: the video ID from the chat window's URL
+		// (always set by our reader script), else the payload's chat topic
+		const resumeKey = data.ytctVideoId || streamID;
+
+		// backlog messages a previous session already handled (see ChatResumeMarks)
+		let skippedFromLastSession = 0;
 
 		// loop through the actions
 		for (const action of actions) {
@@ -463,6 +488,14 @@ export class ChatProcessor {
 			// if we've already seen this message, skip it
 			if (this._seenMessageIDs.has(id))
 				continue;
+
+			// handled before ChatToys restarted? (YouTube resends recent chat on reconnect)
+			const timeUsec = renderer.timestampUsec ? Number(renderer.timestampUsec) : undefined;
+			if (this._resumeMarks.isAlreadyHandled(resumeKey, timeUsec)) {
+				this._markMessageAsSeen(id);
+				skippedFromLastSession++;
+				continue;
+			}
 
 			// get the author, message, and timestamp, and whether they're a member
 			let authorName = renderer.authorName?.simpleText || '';
@@ -526,17 +559,6 @@ export class ChatProcessor {
 			messageText = bttvResult.messageText;
 			const finalEmojis = bttvResult.emojis;
 
-			// attempt to extract stream ID
-			let streamID = undefined;
-			try {
-				const topic = data?.continuationContents?.liveChatContinuation?.continuations?.[0]?.invalidationContinuationData?.invalidationId?.topic;
-				if (typeof topic === 'string' && topic.startsWith('chat~')) {
-					streamID = topic.split('chat~')[1];
-				}
-			} catch (e) {
-				console.warn('Could not extract streamID from payload:', e);
-			}
-
 			// if there's a leading @ in the author name, remove it
 			if (authorName.startsWith('@'))
 				authorName = authorName.slice(1);
@@ -567,8 +589,12 @@ export class ChatProcessor {
 			// add it to our list & mark it as seen so we don't repeat it
 			newMessages.push(formatted);
 			this._markMessageAsSeen(id);
+			this._resumeMarks.noteHandled(resumeKey, formatted.time);
 
 		}// next action
+
+		if (skippedFromLastSession > 0)
+			console.log(`[ChatProcessor] skipped ${skippedFromLastSession} YouTube message(s) already handled before ChatToys restarted`);
 
 		return newMessages;
 	}

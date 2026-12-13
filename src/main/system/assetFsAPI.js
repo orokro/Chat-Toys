@@ -37,6 +37,7 @@
 const { app } = require('electron');
 const path = require('path');
 const fs   = require('fs');
+const { rendererDir } = require('./appPaths');
 
 // Tiny MIME-lookup. The deps we'd add for a "real" mime package aren't
 // worth it given how narrow our file types are.
@@ -266,6 +267,8 @@ function mountAssetFsAPI(expressApp, ctx) {
 	// dev/build fallbacks walk up two levels.
 	const builtinDir = (() => {
 		const candidates = [
+			// packaged: app.asar.unpacked, so files aren't served via a %TEMP% copy (see appPaths.js)
+			path.join(rendererDir().dir, 'builtin'),
 			path.join(app.getAppPath(), 'renderer', 'builtin'),
 			path.join(app.getAppPath(), '..', 'renderer', 'builtin'),
 			path.join(app.getAppPath(), '..', '..', 'build', 'renderer', 'builtin'),

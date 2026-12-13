@@ -19,6 +19,7 @@ import cors from 'cors';
 import { createHttpTerminator } from 'http-terminator';
 import { SocketServer } from './sockets/SocketServer.js';
 import { widgetConsoleLog } from './widgetConsoleLog.js';
+import { rendererDir } from './appPaths.js';
 const serveIndex = require('serve-index');
 const Store = require('electron-store');
 const { mountAssetFsAPI } = require('./assetFsAPI');
@@ -373,7 +374,15 @@ class OBSViewServer {
 
 				// path to our electron renderer folder where BOTH the electron UI lives,
 				// but ALSO the live page we're about to server to OBS via express
-				const rendererPath = join(app.getAppPath(), 'renderer');
+				// (from app.asar.unpacked when packaged; see appPaths.js for why)
+				const renderer = rendererDir();
+				const rendererPath = renderer.dir;
+				if (!renderer.unpacked) {
+					const msg = `Widget pages are being served from inside app.asar (${rendererPath}). They can start failing with ENOENT mid-stream if %TEMP% is cleaned. The build is missing asarUnpack for build/renderer/**.`;
+					console.warn('[OBSViewServer] ' + msg);
+					this.logToFE('WARNING: ' + msg);
+					widgetConsoleLog.addNote(msg);
+				}
 
 				// Block direct access to index.html
 				expressApp.use('/live/index.html', (req, res) => {
