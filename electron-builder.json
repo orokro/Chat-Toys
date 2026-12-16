@@ -1,5 +1,6 @@
 {
 	"appId": "com.electron.app",
+	"afterPack": "scripts/afterPack-mac.js",
 	"directories": {
 		"output": "dist"
 	},
@@ -52,7 +53,8 @@
 		],
 		"category": "public.app-category.entertainment",
 		"icon": "icons/icon_mac_512.png",
-		"identity": "-",
+		"identity": null,
+		"artifactName": "${productName}-${version}-${arch}.${ext}",
 		"hardenedRuntime": false,
 		"gatekeeperAssess": false
 	},

@@ -34,8 +34,13 @@ jobs:
       - name: Install packages
         run: npm ci
 
+      # Same as "npm run build:mac", but with --publish never so electron-builder
+      # doesn't try to upload a GitHub release (the step below uploads the files).
       - name: Build the Mac app (Apple Silicon + Intel)
-        run: npm run build:mac
+        run: |
+          node scripts/build.js
+          npx electron-builder --mac --publish never
+          node scripts/verifyPackage.js
 
       - name: Upload the .dmg files
         uses: actions/upload-artifact@v4
