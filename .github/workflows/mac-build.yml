@@ -1,0 +1,56 @@
+# Builds the macOS version of Chat-Toys on GitHub's Mac machines.
+# Runs on every push to the mac_build_support branch, on version tags (v*),
+# or by hand from the Actions tab (once this file is on the default branch).
+
+name: Mac build
+
+on:
+  push:
+    branches: [mac_build_support]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Build the Mac app (Apple Silicon + Intel)
+        run: npm run build:mac
+
+      - name: Upload the .dmg files
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-toys-mac
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      # The runner is an Apple Silicon Mac, so start the arm64 app for 20s
+      # and make sure it doesn't crash on launch.
+      - name: Launch check (Apple Silicon)
+        run: |
+          APP=$(find dist -maxdepth 2 -name "*.app" -path "*arm64*" | head -1)
+          echo "Launching $APP"
+          "$APP"/Contents/MacOS/* > launch.log 2>&1 &
+          PID=$!
+          sleep 20
+          if kill -0 $PID 2>/dev/null; then
+            echo "App is still running after 20s - looks good"
+            kill $PID
+          else
+            echo "App exited early. Log:"
+            cat launch.log
+            exit 1
+          fi
