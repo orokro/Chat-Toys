@@ -21,11 +21,22 @@ function createAppMenu(mainWindow, chatTesterWindow, destroyAllWindows) {
 	// true if we're in dev mode
 	const isDev = process.env.NODE_ENV === 'development';
 
+	// true on macOS, where the first menu is the app-name menu and Cmd shortcuts
+	// in text fields (undo, redo, copy...) only work if a menu role provides them
+	const isMac = process.platform === 'darwin';
+
 	// our main menu template
 	const template = [
+
+		// macOS: standard app menu (About, Hide, Quit with Cmd+Q, etc.)
+		...(isMac ? [{ role: 'appMenu' }] : []),
+
 		{
 			label: 'File',
-			submenu: [
+			submenu: isMac ? [
+				// on macOS Quit lives in the app menu; Cmd+W hides the window
+				{ role: 'close' }
+			] : [
 				{
 					label: 'Quit',
 					click: () => {
@@ -38,6 +49,11 @@ function createAppMenu(mainWindow, chatTesterWindow, destroyAllWindows) {
 		{
 			label: 'Edit',
 			submenu: [
+				...(isMac ? [
+					{ role: 'undo' },
+					{ role: 'redo' },
+					{ type: 'separator' }
+				] : []),
 				{ role: 'cut' },
 				{ role: 'copy' },
 				{ role: 'paste' },

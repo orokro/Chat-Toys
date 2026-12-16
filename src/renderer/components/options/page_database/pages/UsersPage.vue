@@ -32,7 +32,7 @@
 			This has nothing to do with your Channel or anything else.
 		</InfoBox>
 		<InfoBox icon="info">
-			FYI, the database used is a SQLLite database stored in your systems <strong><em>%APPDATA%</em></strong> directory for this app.
+			FYI, the database used is a SQLLite database stored in this app's data folder (<strong><em>%APPDATA%</em></strong> on Windows, <strong><em>~/Library/Application Support</em></strong> on macOS).
 			<br>
 			Should you desire, you can connect to it with a database client such as DBeaver, and edit it directly.
 			<br/>

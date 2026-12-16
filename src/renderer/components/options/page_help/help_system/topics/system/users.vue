@@ -40,8 +40,9 @@ export const meta = {
 
 	<HelpSection title="Where the data lives">
 		<p>
-			Users are stored in a SQLite database in this app's
-			<HelpKbd>%APPDATA%</HelpKbd> directory. If you really need
+			Users are stored in a SQLite database in this app's data
+			folder (<HelpKbd>%APPDATA%</HelpKbd> on Windows,
+			<HelpKbd>~/Library/Application Support</HelpKbd> on macOS). If you really need
 			to do bulk-editing or run queries, you can open it with a
 			tool like DBeaver.
 		</p>

@@ -6,7 +6,7 @@
 */
 
 // node imports
-import { app, Menu, Tray } from 'electron';
+import { app, Menu, Tray, nativeImage } from 'electron';
 import { join, resolve, dirname } from 'path'; // ✅ added resolve here
 import { fileURLToPath } from 'url';
 
@@ -28,7 +28,7 @@ function createSystemTray(mainWindow, destroyAllWindows) {
 
 
 	// create the tray
-	const tray = new Tray(trayIconPath);
+	const tray = new Tray(getTrayImage(trayIconPath));
 
 	// create the context menu
 	const contextMenu = Menu.buildFromTemplate([
@@ -52,6 +52,26 @@ function createSystemTray(mainWindow, destroyAllWindows) {
 
 	// return the tray
 	return tray;
+}
+
+/**
+ * Loads the tray icon. macOS draws tray images at their real pixel size in the
+ * menu bar, so the 128px icon is scaled to 18pt (with a 36px Retina copy).
+ * Other platforms use the file as-is.
+ *
+ * @param {String} iconPath - path to the source PNG
+ * @returns {Electron.NativeImage|String} image (macOS) or the path unchanged
+ */
+function getTrayImage(iconPath) {
+
+	if (process.platform !== 'darwin')
+		return iconPath;
+
+	const source = nativeImage.createFromPath(iconPath);
+	const image = nativeImage.createEmpty();
+	image.addRepresentation({ scaleFactor: 1, dataURL: source.resize({ width: 18, height: 18, quality: 'best' }).toDataURL() });
+	image.addRepresentation({ scaleFactor: 2, dataURL: source.resize({ width: 36, height: 36, quality: 'best' }).toDataURL() });
+	return image;
 }
 
 // stupid dumb module.exports

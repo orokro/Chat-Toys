@@ -51,6 +51,9 @@ let mainDb = null;
 // list of our spawned windows
 let openedWindows = [];
 
+// true once we've started tearing the app down (see destroyAllWindows / before-quit)
+let isQuitting = false;
+
 process.on('uncaughtException', (err) => {
 	console.error('[uncaughtException]', err.stack || err);
   });
@@ -126,6 +129,12 @@ function destroyAllWindows_old() {
 
 // nuclear option: destroy all windows and kill the app cleanly
 function destroyAllWindows() {
+
+	// only tear down once, even if several quit paths fire
+	if (isQuitting)
+		return;
+	isQuitting = true;
+
 	try {
 		// Get every BrowserWindow that exists (even if not tracked)
 		const allWindows = BrowserWindow.getAllWindows();
@@ -382,11 +391,32 @@ app.whenReady().then(() => {
 // handle the app activating
 app.on('activate', function () {
 
-	// On macOS it's common to re-create a window in the app when the
-	// dock icon is clicked and there are no other windows open.
-	if (BrowserWindow.getAllWindows().length === 0) {
-		createMainWindow();
+	// On macOS clicking the Dock icon should bring the app back. Our main window
+	// is hidden (not closed) when the user closes it, so just show it again.
+	if (mainWindow && !mainWindow.isDestroyed()) {
+		mainWindow.show();
+		return;
 	}
+
+	// otherwise, re-create a window if there are none (standard macOS behavior)
+	if (BrowserWindow.getAllWindows().length === 0) {
+		mainWindow = createMainWindow();
+	}
+});
+
+
+/**
+ * macOS: Cmd+Q from the app menu, Quit from the Dock, and logout/shutdown all
+ * call app.quit() directly. Our windows cancel their own 'close' events (they
+ * hide instead), which would stop the quit, so route those through
+ * destroyAllWindows() which removes the handlers and exits.
+ * Windows/Linux only quit through our own menu/tray items, which already do this.
+ */
+app.on('before-quit', (event) => {
+	if (process.platform !== 'darwin' || isQuitting)
+		return;
+	event.preventDefault();
+	destroyAllWindows();
 });
 
 
