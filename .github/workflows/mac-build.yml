@@ -38,7 +38,10 @@ jobs:
       # doesn't try to upload a GitHub release (the step below uploads the files).
       - name: Build the Mac app (Apple Silicon + Intel)
         run: |
+          # build.js runs plain "tsc", which npm normally puts on PATH for "npm run"
+          export PATH="$PWD/node_modules/.bin:$PATH"
           node scripts/build.js
+          test -f build/main/main.js || { echo "build/main/main.js missing - tsc did not run"; exit 1; }
           npx electron-builder --mac --publish never
           node scripts/verifyPackage.js
 
