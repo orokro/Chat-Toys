@@ -51,6 +51,7 @@
 			}
 		],
 		"category": "public.app-category.entertainment",
+		"icon": "icons/icon_mac_512.png",
 		"identity": "-",
 		"hardenedRuntime": false,
 		"gatekeeperAssess": false
