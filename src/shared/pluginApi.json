@@ -1,8 +1,9 @@
 {
-	"pluginApiVersion": 3,
+	"pluginApiVersion": 4,
 	"history": {
 		"1": "Chat Toys 0.5.x: the original plugin API (points, commands, chat, state, OBS live, settings schema)",
 		"2": "session:read + CT.session, CT.visibility / CT.onVisibility, CT.commands / CT.commandWord / CT.onCommandsChange, CT.userData (userdata:store), CT.omni + \"omni\" widgets, CT.apiVersion, multi-line 'text' settings, proxied avatar URLs",
-		"3": "manifest \"actions\": buttons on the plugin's options page (e.g. Reset), delivered as CT.onAction"
+		"3": "manifest \"actions\": buttons on the plugin's options page (e.g. Reset), delivered as CT.onAction",
+		"4": "CT.toyCommands.list / run (commands:run): trigger other toys' commands for free, optionally skipping cooldowns (commands:skip-cooldown)"
 	}
 }

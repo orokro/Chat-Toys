@@ -33,6 +33,8 @@ export const PERM_LABELS = {
 	'obs:status': 'Read OBS live status',
 	'session:read': 'See who chatted this stream',
 	'userdata:store': 'Remember things about viewers (e.g. high scores)',
+	'commands:run': "Trigger other toys' commands (free, no points)",
+	'commands:skip-cooldown': "Trigger other toys' commands without their cooldowns",
 };
 
 

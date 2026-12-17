@@ -156,14 +156,19 @@ export class CommandProcessor {
 	 * same reject listeners as a toy-raised reject. No-op for ordinary chat
 	 * messages (only source:'twitch-redeem' messages are refundable).
 	 *
+	 * Plugin runs (source:'plugin', from CT.toyCommands.run) are reported
+	 * the same way, so the plugin's promise settles with the reason instead
+	 * of waiting for its timeout.
+	 *
 	 * @param {Object} msg - the message whose command was dropped
 	 * @param {String} reason - human-readable reason it was dropped
 	 * @param {Object} [commandData] - the command's settings record, if known
 	 */
 	_refundDroppedRedeem(msg, reason, commandData) {
 
-		// only redeem-sourced messages carry a refundable redemption
-		if (!msg || msg.source !== 'twitch-redeem')
+		// only redeem-sourced messages carry a refundable redemption; plugin
+		// runs just want to hear why their command didn't run
+		if (!msg || (msg.source !== 'twitch-redeem' && msg.source !== 'plugin'))
 			return;
 
 		// commandData may be absent (unknown command); fall back to ''
@@ -441,10 +446,13 @@ export class CommandProcessor {
 			// notify all listeners of this command that was successfully run
 			this._notifyListeners(toySlug, commandSlug, msg, user, params, commandData);
 
-			// Update cooldowns
-			const now = Date.now();
-			this.userCooldowns.set(`${commandData.slug}:${user.id}`, now);
-			this.groupCooldowns.set(commandData.slug, now);
+			// Update cooldowns. A plugin run that skipped cooldowns doesn't
+			// record one either, so it never locks real chat out afterwards.
+			if (msg._skipCooldown !== true) {
+				const now = Date.now();
+				this.userCooldowns.set(`${commandData.slug}:${user.id}`, now);
+				this.groupCooldowns.set(commandData.slug, now);
+			}
 		}
 	}
 
@@ -621,8 +629,10 @@ export class CommandProcessor {
 
 		}// next i
 
-		// admins bypass all further checks (cooldowns, costs)
-		if (this.isAdmin(msg)) return true;
+		// admins bypass all further checks (cooldowns, costs). So do plugin
+		// runs granted a cooldown skip (CT.toyCommands.run with skipCooldown,
+		// only set by PluginToy after checking commands:skip-cooldown).
+		if (this.isAdmin(msg) || msg._skipCooldown === true) return true;
 
 		// gather some data we need
 		const now = Date.now();
@@ -664,8 +674,9 @@ export class CommandProcessor {
 			}
 		}
 
-		// Cost check
-		if (this.enableCosts.value == true) {
+		// Cost check. Plugin runs are free (their "user" is a plugin-made id,
+		// e.g. a phone at a meet-and-greet, with no points of its own).
+		if (this.enableCosts.value == true && msg.source !== 'plugin') {
 			if (commandData.costEnabled && user.points < commandData.cost) {
 				console.error('Not enough points');
 				return false;
@@ -748,20 +759,25 @@ export class CommandProcessor {
 
 				const isRedeem = msg.source === 'twitch-redeem';
 
-				// update the user's points and other data
-				window.ytctDB.updateUser(msg.authorUniqueID, {
-					displayName: msg.author,
-					streamID: msg.streamID,
-					command: commandData.command,
-					relativePoints: (
-						!isRedeem &&
-						this.enableCosts.value === true &&
-						commandData.costEnabled &&
-						this.isAdmin(msg) === false
-					)
-						? -commandData.cost
-						: 0,
-				});
+				// update the user's points and other data. Skipped for plugin
+				// runs (source:'plugin'): their author is not a real viewer, so
+				// writing it would add fake viewers to the database. They're
+				// free anyway, so there are no points to take.
+				if (msg.source !== 'plugin') {
+					window.ytctDB.updateUser(msg.authorUniqueID, {
+						displayName: msg.author,
+						streamID: msg.streamID,
+						command: commandData.command,
+						relativePoints: (
+							!isRedeem &&
+							this.enableCosts.value === true &&
+							commandData.costEnabled &&
+							this.isAdmin(msg) === false
+						)
+							? -commandData.cost
+							: 0,
+					});
+				}
 
 				// generic listener notification only when a command was successfully run
 				this._notifyRunListeners(commandData.command, msg, commandData);

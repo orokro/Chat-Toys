@@ -47,6 +47,13 @@ import { effectivePerms } from './pluginPerms';
 // how long to wait for a plugin to accept/reject a command before we auto-reject
 const COMMAND_ACK_TIMEOUT_MS = 15 * 1000;
 
+// CT.toyCommands.run (see _runToyCommand): how long to wait for the other
+// toy to accept/reject, and a cap on how fast one plugin may trigger commands
+const RUN_ANSWER_TIMEOUT_MS = 10 * 1000;
+const RUN_RATE_WINDOW_MS = 10 * 1000;
+const RUN_RATE_MAX = 30;
+const RUN_PARAMS_MAX_LEN = 200;
+
 // minimum gap between 'session' broker events (see _emitSessionThrottled)
 const SESSION_EVENT_MS = 2000;
 
@@ -458,6 +465,13 @@ export default class PluginToy extends Toy {
 			case 'userData.limits':
 				return { ...this._userDataDB().limits };
 
+			// trigger other toys' commands (API level 4)
+			case 'toyCommands.list':
+				return this._listToyCommands();
+
+			case 'toyCommands.run':
+				return this._runToyCommand(payload);
+
 			case 'obs.isLive':
 				// OBSConnectionManager exposes a reactive live flag; fall back false.
 				return !!(this.chatToysApp.obsConnMgr && this.chatToysApp.obsConnMgr.isLive
@@ -682,12 +696,210 @@ export default class PluginToy extends Toy {
 	}
 
 
+	// =====================================================================
+	// Triggering other toys' commands (commands:run, API level 4)
+	// =====================================================================
+
+	/**
+	 * The commands of every running toy except this plugin, for
+	 * CT.toyCommands.list().
+	 *
+	 * @returns {Array<Object>} [{ slug, toy, command, enabled, active,
+	 *   description, params, cost, costEnabled, coolDown, groupCoolDown,
+	 *   memberOnly, superOnly }]
+	 */
+	_listToyCommands() {
+
+		const cp = this.chatToysApp.commandProcessor;
+		const all = cp.commandsRef.value || {};
+		const bySlug = cp.lookup.value.bySlug || {};
+		const out = [];
+
+		for (const [slug, standing] of Object.entries(bySlug)) {
+
+			const cmd = all[slug];
+			const toy = slug.split(/__/, 2)[0];
+			if (!cmd || toy === this.manifest.slug)
+				continue;
+
+			out.push({
+				slug,
+				toy,
+				command: cmd.command,
+				enabled: !!cmd.enabled,
+				active: !!standing.active,
+				description: cmd.description || '',
+				params: (cmd.params || []).map((p) => ({ name: p.name, type: p.type, optional: !!p.optional })),
+				cost: Number(cmd.cost) || 0,
+				costEnabled: !!cmd.costEnabled,
+				coolDown: Number(cmd.coolDown) || 0,
+				groupCoolDown: Number(cmd.groupCoolDown) || 0,
+				memberOnly: !!cmd.memberOnly,
+				superOnly: !!cmd.superOnly,
+			});
+		}
+
+		return out;
+	}
+
+
+	/**
+	 * Find a running toy's command by its full slug ('headPat__headpat') or by
+	 * the word chat types ('headpat' or '!headpat'). Never returns one of this
+	 * plugin's own commands (a plugin running itself could loop).
+	 *
+	 * @param {*} ref - slug or command word
+	 * @returns {?Object} the command's settings record, or null
+	 */
+	_resolveToyCommand(ref) {
+
+		const cp = this.chatToysApp.commandProcessor;
+		const all = cp.commandsRef.value || {};
+		const bySlug = cp.lookup.value.bySlug || {};
+		const key = String(ref ?? '').trim().replace(/^!/, '');
+		if (!key)
+			return null;
+
+		let cmd = bySlug[key] ? all[key] : null;
+		if (!cmd && cp.commandMap)
+			cmd = cp.commandMap[key] || cp.commandMap[key.toLowerCase()] || null;
+
+		if (!cmd || !cmd.slug || cmd.slug.split(/__/, 2)[0] === this.manifest.slug)
+			return null;
+
+		return cmd;
+	}
+
+
+	/**
+	 * Run another toy's command, as if it had been typed in chat, for
+	 * CT.toyCommands.run(). Follows the Twitch redeem pattern: a chat-shaped
+	 * message with source:'plugin' and _commandSlug goes straight into
+	 * CommandProcessor.handleChats, so it never shows in on-screen chat.
+	 *
+	 * Plugin runs are free (no points needed or taken, no viewer record
+	 * written). The command's own cooldowns apply, keyed to payload.user.id,
+	 * unless skipCooldown is set, which needs commands:skip-cooldown.
+	 *
+	 * Resolves (never rejects) with the outcome once the toy accepts or
+	 * rejects; rejects only on misuse (missing permission, rate cap).
+	 *
+	 * @param {Object} payload
+	 * @param {string} payload.command - command slug or word
+	 * @param {string|Array<string>} [payload.params] - parameters
+	 * @param {{id?: string, name?: string}} [payload.user] - who it's for
+	 * @param {boolean} [payload.skipCooldown] - ignore the command's cooldowns
+	 * @returns {Promise<{ok: boolean, reason?: string, command?: string}>}
+	 */
+	_runToyCommand(payload = {}) {
+
+		const skipCooldown = payload.skipCooldown === true;
+		if (skipCooldown && !this._perms.has('commands:skip-cooldown'))
+			throw new Error('Permission denied: skipCooldown requires commands:skip-cooldown');
+
+		// rate cap per plugin
+		const now = Date.now();
+		this._runTimes = (this._runTimes || []).filter((t) => now - t < RUN_RATE_WINDOW_MS);
+		if (this._runTimes.length >= RUN_RATE_MAX)
+			throw new Error(`Too many commands: at most ${RUN_RATE_MAX} per ${RUN_RATE_WINDOW_MS / 1000}s`);
+		this._runTimes.push(now);
+
+		const cmd = this._resolveToyCommand(payload.command);
+		if (!cmd)
+			return Promise.resolve({ ok: false, reason: 'No running toy has that command' });
+
+		// params: one line, trimmed, capped
+		const rawParams = Array.isArray(payload.params) ? payload.params.join(' ') : String(payload.params ?? '');
+		const params = rawParams.replace(/[\r\n\t]+/g, ' ').trim().slice(0, RUN_PARAMS_MAX_LEN);
+
+		// who it's for: a plugin-scoped id so it can't pose as a real viewer
+		const u = payload.user || {};
+		const userId = String(u.id ?? 'anon').slice(0, 64);
+		const userName = String(u.name ?? this.manifest.name ?? 'Plugin').slice(0, 40);
+
+		const msg = {
+			id: `plugin:${this.manifest.slug}:${uuidv4()}`,
+			authorUniqueID: `plugin:${this.manifest.slug}:${userId}`,
+			author: userName,
+			authorPFPUrl: undefined,
+			messageText: params ? `!${cmd.command} ${params}` : `!${cmd.command}`,
+			emojis: [],
+			time: now,
+			isMember: false,
+			streamID: 'plugin',
+			isSuper: false,
+			bits: 0,
+
+			// CommandProcessor: free, no viewer record, drops reported back
+			source: 'plugin',
+			// dispatch to exactly this command even if another toy shares the word
+			_commandSlug: cmd.slug,
+			// CommandProcessor.validateCommand: skip cooldowns (perm-checked above)
+			_skipCooldown: skipCooldown,
+			// which plugin asked
+			_plugin: this.manifest.slug,
+		};
+
+		const cp = this.chatToysApp.commandProcessor;
+		if (!this._pendingRuns)
+			this._pendingRuns = new Set();
+
+		return new Promise((resolve) => {
+
+			let timer = null;
+
+			/**
+			 * Settle once and unhook.
+			 *
+			 * @param {{ok: boolean, reason?: string}} result
+			 */
+			const finish = (result) => {
+				if (!this._pendingRuns.has(finish))
+					return;
+				this._pendingRuns.delete(finish);
+				clearTimeout(timer);
+				cp.offCommandRun(onRun);
+				cp.offCommandReject(onReject);
+				resolve({ ...result, command: cmd.command });
+			};
+
+			/** @param {string} word @param {Object} m - the message that ran */
+			const onRun = (word, m) => {
+				if (m && m.id === msg.id) finish({ ok: true });
+			};
+
+			/** @param {string} slug @param {Object} m @param {string} reason */
+			const onReject = (slug, m, reason) => {
+				if (m && m.id === msg.id) finish({ ok: false, reason: String(reason || 'Rejected') });
+			};
+
+			this._pendingRuns.add(finish);
+			cp.onCommandRun(onRun);
+			cp.onCommandReject(onReject);
+			timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), RUN_ANSWER_TIMEOUT_MS);
+
+			try {
+				cp.handleChats([msg]);
+			} catch (e) {
+				console.error(`[PluginToy:${this.manifest.slug}] toyCommands.run threw`, e);
+				finish({ ok: false, reason: 'Command failed' });
+			}
+		});
+	}
+
+
 	/**
 	 * Tear down chat hook, pending handshakes, and timers.
 	 */
 	end() {
 
 		super.end();
+
+		// settle any CT.toyCommands.run still waiting on a toy
+		if (this._pendingRuns) {
+			for (const finish of [...this._pendingRuns])
+				finish({ ok: false, reason: 'Plugin stopped' });
+		}
 
 		if (this._onChat) {
 			this.chatToysApp.chatProcessor.removeNewChatsListener(this._onChat);

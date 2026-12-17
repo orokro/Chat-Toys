@@ -379,6 +379,47 @@
 			url: (idOrPath) => request('assets.url', { ref: idOrPath }),
 		},
 
+		// --- other toys' commands (perm: commands:run; API level 4) ---
+		// Run another toy's command as if chat had typed it: headpats,
+		// confetti, the emoji fountain... Runs are free (no points needed or
+		// taken) and never show in on-screen chat. The command's own cooldowns
+		// apply, keyed to `user.id`, unless you pass skipCooldown: true, which
+		// needs the extra permission commands:skip-cooldown. Call it from your
+		// headless script. At most 30 runs per 10 seconds.
+		//
+		//   const res = await CT.toyCommands.run('headpat', { user: { id: phoneId, name: 'Guest' } });
+		//   if (!res.ok) showError(res.reason);   // e.g. on cooldown, disabled
+		toyCommands: {
+			/**
+			 * Commands of every running toy (yours left out).
+			 * @returns {Promise<Array<{slug: string, toy: string, command: string,
+			 *   enabled: boolean, active: boolean, description: string,
+			 *   params: Array<{name: string, type: string, optional: boolean}>,
+			 *   cost: number, costEnabled: boolean, coolDown: number,
+			 *   groupCoolDown: number, memberOnly: boolean, superOnly: boolean}>>}
+			 */
+			list: () => request('toyCommands.list', {}),
+			/**
+			 * Run a command by its word ('headpat' or '!headpat') or full slug
+			 * ('headPat__headpat'). Resolves once the toy accepts or rejects
+			 * (or after 10s with reason 'timeout'). Member-only and
+			 * Super-Chat-only commands are always rejected.
+			 *
+			 * @param {string} command - word or slug
+			 * @param {Object} [opts]
+			 * @param {string|Array<string>} [opts.params] - command parameters
+			 * @param {{id?: string, name?: string}} [opts.user] - who it's for (cooldowns key on id)
+			 * @param {boolean} [opts.skipCooldown] - ignore cooldowns (perm commands:skip-cooldown)
+			 * @returns {Promise<{ok: boolean, reason?: string, command?: string}>}
+			 */
+			run: (command, opts = {}) => request('toyCommands.run', {
+				command,
+				params: opts.params,
+				user: opts.user,
+				skipCooldown: opts.skipCooldown === true,
+			}),
+		},
+
 		// --- widget demo mode (no perm; host-pushed) ---
 		// Mirrors the app-wide "Widget Demo Mode" toggle. Use this to render
 		// representative sample content so a streamer can position the widget

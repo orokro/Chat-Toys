@@ -119,6 +119,10 @@ export const REQUEST_PERMS = {
 	'userData.delete':  'userdata:store',
 	'userData.top':     'userdata:store',
 	'userData.limits':  'userdata:store',
+	// trigger other toys' commands (API level 4). skipCooldown additionally
+	// needs 'commands:skip-cooldown', checked inside PluginToy._runToyCommand.
+	'toyCommands.list': 'commands:run',
+	'toyCommands.run':  'commands:run',
 	// 'state.get' / 'state.set' -> handled by host, no perm (own namespace)
 };
 
